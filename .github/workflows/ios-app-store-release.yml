@@ -189,14 +189,23 @@ jobs:
             lane :create_signing do
               token = api_token
               remove_known_stale_distribution_certs
-              cert(
-                api_key: token,
-                team_id: ENV.fetch("TEAM_ID"),
-                output_path: ENV.fetch("SIGNING_DIR"),
-                keychain_path: ENV.fetch("KEYCHAIN_PATH"),
-                keychain_password: "actions",
-                generate_apple_certs: true
-              )
+              # Apple caps Distribution certificates per team and several game repos create one per CI run.
+              # On the cap error (owner-approved Dec 6, 2026), revoke distribution certs older than 2 hours
+              # (their CI keys are gone; apps already on TestFlight/App Store are unaffected), then retry once.
+              make_cert = lambda { cert(api_key: token, team_id: ENV.fetch("TEAM_ID"), output_path: ENV.fetch("SIGNING_DIR"), keychain_path: ENV.fetch("KEYCHAIN_PATH"), keychain_password: "actions", generate_apple_certs: true) }
+              begin
+                make_cert.call
+              rescue => e
+                raise unless e.message =~ /another .*certificate|maximum number|limit/i
+                require "time"
+                cutoff = Time.now - 2 * 3600
+                old = Spaceship::ConnectAPI::Certificate.all(filter: { certificateType: "DISTRIBUTION,IOS_DISTRIBUTION" })
+                  .select { |c| c.expiration_date && (Time.parse(c.expiration_date.to_s) - 365 * 86400) < cutoff }
+                  .sort_by { |c| Time.parse(c.expiration_date.to_s) }
+                UI.user_error!("Distribution certificate limit reached and none are older than 2h; retry later") if old.empty?
+                old.each { |c| UI.important("Revoking stale distribution certificate #{c.id} (expires #{c.expiration_date})"); c.delete! }
+                make_cert.call
+              end
               created_cert_id = lane_context[SharedValues::CERT_CERTIFICATE_ID]
               File.write(ENV.fetch("CREATED_CERT_ID_PATH"), created_cert_id.to_s) unless created_cert_id.to_s.empty?
               sigh(
