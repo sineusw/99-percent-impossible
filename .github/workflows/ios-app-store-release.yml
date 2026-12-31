@@ -2,21 +2,7 @@ name: iOS App Store Release
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/ios-app-store-release.yml'
-      - 'release-assets/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'www/**'
-      - 'assets/**'
-      - 'src/**'
-      - '*.js'
-      - '*.css'
-      - '*.html'
-      - 'capacitor.config.json'
-      - 'scripts/stage-web.sh'
+  # Started by hand only: website edits must not send a build to Apple.
 
 jobs:
   release:
